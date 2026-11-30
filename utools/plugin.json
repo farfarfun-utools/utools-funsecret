@@ -1,6 +1,6 @@
 {
   "pluginName": "密藏随行",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "密藏随行 FunSecret：基于 funsecret 命令行本地管理多级分类加密密钥，支持快速搜索、按需复制与数据库同步",
   "author": "farfarfun",
   "main": "dist/index.html",

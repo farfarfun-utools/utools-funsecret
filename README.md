@@ -1,7 +1,7 @@
 # 密藏随行 · FunSecret
 
 <p align="center">
-  <img src="utools/logo.png" width="96" height="96" alt="FunSecret" />
+  <img src="https://farfarfun.com/brand/png/icon/funsecret-256.png" width="96" height="96" alt="FunSecret" />
 </p>
 
 基于 [funsecret](https://github.com/farfarfun/funsecret) 原生命令行的 uTools 本地多级分类加密密钥管理插件：支持分类树浏览、实时模糊搜索、主搜索框直达复制、剪贴板自动清空、临时明文查看，以及 SQLite3 / MySQL / PostgreSQL 跨库同步。

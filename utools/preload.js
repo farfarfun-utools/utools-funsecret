@@ -3,6 +3,8 @@ const cli = require('./cli.js')
 const CONFIG_STORAGE_KEY = 'funsecret_settings_v1'
 const enterQueue = []
 let enterHandler = null
+let sessionConfig = null
+let generation = 0
 
 // 仅在内存缓存分类路径列表（绝不缓存任何密钥明文值），用于 uTools 同步的 mainPush 搜索。
 let cachedEntries = []
@@ -12,6 +14,7 @@ let clipboardClearTimer = null
 let lastCopiedValue = null
 
 function loadConfig() {
+  if (sessionConfig) return sessionConfig
   try {
     const saved = utools.dbStorage?.getItem?.(CONFIG_STORAGE_KEY)
     if (saved && typeof saved === 'object') return saved
@@ -25,28 +28,32 @@ function refreshPathCache(force = false) {
     return Promise.resolve(cachedEntries)
   }
   if (refreshPromise) return refreshPromise
+  const version = generation
   const config = loadConfig()
   refreshPromise = cli.listEntries(config)
     .then(entries => {
+      if (version !== generation) return []
       cachedEntries = Array.isArray(entries) ? entries : []
       lastRefreshAt = Date.now()
       return cachedEntries
     })
-    .catch(() => cachedEntries)
+    .catch(() => version === generation ? cachedEntries : [])
     .finally(() => {
-      refreshPromise = null
+      if (version === generation) refreshPromise = null
     })
   return refreshPromise
 }
 
-function scheduleClipboardClear(copiedValue, seconds) {
+function copySecret(copiedValue, seconds) {
+  if (utools.copyText(copiedValue) === false) return false
   if (clipboardClearTimer) {
     clearTimeout(clipboardClearTimer)
     clipboardClearTimer = null
   }
-  lastCopiedValue = copiedValue
+  lastCopiedValue = null
   const ttl = Number(seconds)
-  if (!Number.isFinite(ttl) || ttl <= 0) return
+  if (!Number.isFinite(ttl) || ttl <= 0) return true
+  lastCopiedValue = copiedValue
 
   clipboardClearTimer = setTimeout(() => {
     clipboardClearTimer = null
@@ -59,6 +66,7 @@ function scheduleClipboardClear(copiedValue, seconds) {
     lastCopiedValue = null
   }, ttl * 1000)
   clipboardClearTimer.unref?.()
+  return true
 }
 
 function matchEntries(entries, keyword) {
@@ -88,20 +96,25 @@ utools.onMainPush?.(
       text: entry.path.join(' / '),
       title: entry.gmt_modified ? `更新于 ${entry.gmt_modified} · 回车复制密钥` : '回车按需读取并复制密钥',
       path: entry.path,
+      generation,
     }))
   },
   action => {
     const segments = action?.option?.path
+    if (action?.option?.generation !== generation) return false
     if (!Array.isArray(segments) || segments.length < 2) return false
     const config = loadConfig()
     cli.readSecret(config, segments)
       .then(value => {
-        utools.copyText(value)
-        scheduleClipboardClear(value, config.clipboardClearSeconds ?? 30)
+        if (action.option.generation !== generation) return
+        if (!copySecret(value, config.clipboardClearSeconds ?? 30)) {
+          utools.showNotification?.('复制失败，请重试')
+          return
+        }
         utools.showNotification?.(`已复制 ${segments.join(' / ')}`)
       })
-      .catch(err => {
-        utools.showNotification?.(`读取失败：${err.message}`)
+      .catch(() => {
+        utools.showNotification?.('读取或复制失败，请检查连接后重试')
       })
     return false
   },
@@ -135,7 +148,9 @@ window.funsecret = {
     return cli.getInfo(config)
   },
   async list(config) {
+    const version = generation
     const entries = await cli.listEntries(config)
+    if (version !== generation) return []
     cachedEntries = entries
     lastRefreshAt = Date.now()
     return entries
@@ -164,9 +179,13 @@ window.funsecret = {
     void refreshPathCache(true)
     return res
   },
-  copySecret(value, clearSeconds) {
-    utools.copyText(value)
-    scheduleClipboardClear(value, clearSeconds)
+  copySecret,
+  setSessionConfig(config) {
+    sessionConfig = { ...config }
+    generation++
+    cachedEntries = []
+    lastRefreshAt = 0
+    refreshPromise = null
   },
   chooseBinary() {
     const result = utools.showOpenDialog({

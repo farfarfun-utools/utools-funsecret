@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModalShell from './ModalShell.vue'
 import { computed, reactive, ref } from 'vue'
 import type { SecretEntry } from '../env'
 import { generateRandomSecret, suggestLevelOptions, validatePathSegments } from '../lib/tree'
@@ -100,18 +101,23 @@ function setResult(err?: string) {
   }
 }
 
-defineExpose({ open, close, setResult })
+function hideValue() {
+  showValue.value = false
+}
+
+defineExpose({ open, close, setResult, hideValue })
 </script>
 
 <template>
-  <div v-if="visible" class="dialog-backdrop" @click.self="close" @keydown.esc="close">
-    <div class="dialog-panel" role="dialog" aria-modal="true">
+  <ModalShell v-if="visible" :title="isEdit ? '编辑密钥' : '新增密钥'" @cancel="close">
+    <div class="dialog-panel">
       <div class="dialog-header">
         <span>{{ isEdit ? '编辑密钥' : '新增密钥' }}</span>
-        <button class="btn btn-ghost btn-xs" type="button" @click="close">✕</button>
+        <button class="btn btn-ghost btn-xs" type="button" aria-label="关闭" @click="close">✕</button>
       </div>
 
       <form class="dialog-body" @submit.prevent="submit">
+        <div v-if="!supportsStdin" class="alert alert-warn">写入需要支持 --stdin 的 CLI，请先升级 funsecret。</div>
         <div v-if="error" class="alert alert-danger">{{ error }}</div>
 
         <div class="field">
@@ -141,20 +147,22 @@ defineExpose({ open, close, setResult })
             <span>密钥值</span>
             <div class="row-inline">
               <button class="btn btn-ghost btn-xs" type="button" @click="fillRandom">随机生成</button>
-              <button class="btn btn-ghost btn-xs" type="button" @click="multiline = !multiline">
+              <button class="btn btn-ghost btn-xs" type="button" @click="multiline = !multiline; showValue = multiline">
                 {{ multiline ? '单行' : '多行' }}
               </button>
-              <button v-if="!multiline" class="btn btn-ghost btn-xs" type="button" @click="showValue = !showValue">
+              <button class="btn btn-ghost btn-xs" type="button" @click="showValue = !showValue">
                 {{ showValue ? '隐藏' : '明文' }}
               </button>
             </div>
           </div>
           <textarea
-            v-if="multiline"
+            v-if="multiline && showValue"
             v-model="form.value"
+            spellcheck="false"
             class="textarea"
             placeholder="输入多行密钥、证书或 JSON 凭据..."
           />
+          <button v-else-if="multiline" class="btn" type="button" @click="showValue = true">多行内容已隐藏，点击编辑</button>
           <input
             v-else
             v-model="form.value"
@@ -195,5 +203,5 @@ defineExpose({ open, close, setResult })
         </div>
       </form>
     </div>
-  </div>
+  </ModalShell>
 </template>

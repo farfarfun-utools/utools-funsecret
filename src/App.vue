@@ -24,6 +24,9 @@ const {
   selectedSubCategory,
   activeIndex,
   revealed,
+  remaining,
+  legacyUrl,
+  errorMessage,
   toast,
 } = secret
 
@@ -33,16 +36,34 @@ const syncDialog = ref<InstanceType<typeof SyncDialog> | null>(null)
 const settingsDialog = ref<InstanceType<typeof SettingsDialog> | null>(null)
 const confirmDialog = ref<InstanceType<typeof ConfirmDialog> | null>(null)
 
+const moreOpen = ref(false)
+const moreButton = ref<HTMLButtonElement>()
+let editRequest = 0
+
+function conceal() {
+  editRequest++
+  secret.clearRevealed()
+  secretDialog.value?.hideValue()
+  moreOpen.value = false
+}
+
+function closeOtherActions(event: Event) {
+  if (!(event.target as Element)?.closest('.extra-actions')) moreOpen.value = false
+}
+
 function openAdd() {
+  conceal()
   secretDialog.value?.open({ defaultCategory: selectedCategory.value || '' })
 }
 
 async function openEdit(entry: SecretEntry) {
+  const request = ++editRequest
   try {
     const value = await secret.readForEdit(entry)
+    if (request !== editRequest || document.hidden || document.querySelector('dialog[open]')) return
     secretDialog.value?.open({ path: entry.path, value })
-  } catch (err: any) {
-    secret.showToast(err?.message || '读取待编辑密钥失败', true)
+  } catch {
+    secret.showToast('读取待编辑密钥失败', true)
   }
 }
 
@@ -55,8 +76,8 @@ async function handleSaveSecret(payload: {
   try {
     await secret.saveEntry(payload.path, payload.value, payload.expire, payload.originalPath)
     secretDialog.value?.setResult()
-  } catch (err: any) {
-    secretDialog.value?.setResult(err?.message || '保存失败')
+  } catch {
+    secretDialog.value?.setResult('未保存，请检查连接、写入权限和 CLI 的 --stdin 支持')
   }
 }
 
@@ -76,31 +97,39 @@ async function handleSync(payload: { direction: 'save' | 'load'; options: SyncOp
   try {
     await secret.syncDb(payload.direction, payload.options)
     syncDialog.value?.setResult()
-  } catch (err: any) {
-    syncDialog.value?.setResult(err?.message || '同步失败')
+  } catch {
+    syncDialog.value?.setResult('同步失败，请检查数据库地址、访问权限和加密设置')
   }
 }
 
-async function handleSaveSettings(next: FunSecretConfig) {
-  await secret.updateSettings(next)
+async function handleSaveSettings(next: FunSecretConfig, migrate: boolean) {
+  settingsDialog.value?.setResult(await secret.updateSettings(next, migrate))
 }
 
 async function handleClearAll() {
   try {
     await secret.clearAll()
-  } catch (err: any) {
-    secret.showToast(err?.message || '清空失败', true)
+  } catch {
+    secret.showToast('清空失败', true)
   }
 }
 
 function handlePickBinaryFromBanner() {
   const picked = window.funsecret?.chooseBinary()
   if (picked) {
-    void secret.updateSettings({ ...settings, binaryPath: picked })
+    void secret.updateSettings({ ...settings, binaryPath: picked }).then(message => {
+      if (message) secret.showToast(message, true)
+    })
   }
 }
 
 function onGlobalKeydown(event: KeyboardEvent) {
+  if (document.querySelector('dialog[open]')) return
+  if (event.key === 'Escape' && moreOpen.value) {
+    moreOpen.value = false
+    moreButton.value?.focus()
+    return
+  }
   const tag = (event.target as HTMLElement | null)?.tagName
   const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT'
   if (event.key === '/' && !inInput) {
@@ -126,7 +155,14 @@ function onGlobalKeydown(event: KeyboardEvent) {
 }
 
 onMounted(() => {
-  window.utools?.setExpendHeight?.(PANEL_HEIGHT)
+  const api = window.utools
+  const resize = api?.setExpandHeight || api?.setExpendHeight
+  resize?.call(api, PANEL_HEIGHT)
+  api?.onPluginOut?.(conceal)
+  window.addEventListener('blur', conceal)
+  document.addEventListener('visibilitychange', conceal)
+  document.addEventListener('click', closeOtherActions)
+  document.addEventListener('focusin', closeOtherActions)
   window.addEventListener('keydown', onGlobalKeydown)
   window.funsecret?.onEnter(action => {
     void secret.refresh().then(() => {
@@ -140,6 +176,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('blur', conceal)
+  document.removeEventListener('visibilitychange', conceal)
+  document.removeEventListener('click', closeOtherActions)
+  document.removeEventListener('focusin', closeOtherActions)
   window.removeEventListener('keydown', onGlobalKeydown)
 })
 </script>
@@ -167,18 +207,26 @@ onBeforeUnmount(() => {
         <button class="btn btn-primary" type="button" :disabled="!cliStatus?.found" @click="openAdd">
           + 新增
         </button>
-        <button class="btn" type="button" :disabled="!cliStatus?.found" @click="syncDialog?.open()">
-          同步
-        </button>
-        <button class="btn" type="button" :disabled="loading" @click="secret.refresh()">
-          {{ loading ? '...' : '刷新' }}
-        </button>
+        <div class="extra-actions">
+          <button ref="moreButton" class="btn more-btn" type="button" :aria-expanded="moreOpen" aria-label="更多操作" @click="moreOpen = !moreOpen">•••</button>
+          <div class="secondary-actions" :class="{ expanded: moreOpen }">
+            <button class="btn" type="button" :disabled="!cliStatus?.found" @click="moreOpen = false; syncDialog?.open()">
+              同步
+            </button>
+            <button class="btn" type="button" :disabled="loading" @click="moreOpen = false; secret.refresh()">
+              {{ loading ? '...' : '刷新' }}
+            </button>
+          </div>
+        </div>
         <button class="btn" type="button" @click="settingsDialog?.open()">
           设置
         </button>
       </div>
     </header>
 
+    <button v-if="legacyUrl" type="button" class="alert alert-warn" @click="settingsDialog?.open()">
+      旧设置包含连接地址，请打开设置确认迁移
+    </button>
     <div class="workspace">
       <aside class="sidebar">
         <div class="sidebar-list">
@@ -248,6 +296,8 @@ cargo install funsecret
           </div>
         </div>
 
+        <div v-else-if="errorMessage" class="empty-state" role="alert">{{ errorMessage }}</div>
+
         <!-- 列表为空 -->
         <div v-else-if="!loading && filteredEntries.length === 0" class="empty-state">
           <div class="empty-title">{{ search ? '没有匹配的密钥路径' : '当前还没有保存任何密钥' }}</div>
@@ -301,7 +351,7 @@ cargo install funsecret
                   :disabled="busyKey === entryKey(entry.path)"
                   @click="secret.toggleReveal(entry)"
                 >
-                  {{ entryKey(entry.path) in revealed ? '隐藏' : '查看' }}
+                  {{ entryKey(entry.path) in revealed ? '隐藏 (' + remaining[entryKey(entry.path)] + 's)' : '查看' }}
                 </button>
                 <button
                   class="btn btn-xs"
@@ -337,10 +387,11 @@ cargo install funsecret
       :supports-stdin="Boolean(cliStatus?.supportsStdin)"
       @save="handleSaveSecret"
     />
-    <SyncDialog ref="syncDialog" @sync="handleSync" />
+    <SyncDialog ref="syncDialog" :store-info="storeInfo" @sync="handleSync" />
     <SettingsDialog
       ref="settingsDialog"
       :settings="settings"
+      :legacy-url="legacyUrl"
       :cli-status="cliStatus"
       :store-info="storeInfo"
       @save="handleSaveSettings"
@@ -348,7 +399,7 @@ cargo install funsecret
     />
     <ConfirmDialog ref="confirmDialog" />
 
-    <div v-if="toast.visible" class="toast" :class="{ error: toast.error }">
+    <div v-if="toast.visible" class="toast" :role="toast.error ? 'alert' : 'status'" :class="{ error: toast.error }">
       {{ toast.message }}
     </div>
   </div>

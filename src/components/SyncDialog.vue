@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import type { SyncOptions } from '../env'
+import ModalShell from './ModalShell.vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { connectionLabel } from '../lib/connection'
+import type { StoreInfo, SyncOptions } from '../env'
+
+const props = defineProps<{ storeInfo: StoreInfo | null }>()
 
 const emit = defineEmits<{
   sync: [payload: { direction: 'save' | 'load'; options: SyncOptions }]
@@ -16,7 +20,14 @@ const form = reactive({
   cipherKey: '',
 })
 
+const confirmed = ref(false)
+const local = computed(() => connectionLabel(props.storeInfo?.database_url, '当前 CLI 库'))
+const external = computed(() => connectionLabel(form.dbUrl, 'CLI 配置的外部库'))
+const plainWrite = computed(() => form.direction === 'save' && !form.cipherKey.trim())
+watch([form, () => props.storeInfo], () => { confirmed.value = false }, { deep: true })
+
 function open() {
+  confirmed.value = false
   error.value = ''
   running.value = false
   form.cipherKey = ''
@@ -24,12 +35,15 @@ function open() {
 }
 
 function close() {
+  if (running.value) return
+  form.dbUrl = ''
   visible.value = false
   form.cipherKey = ''
   error.value = ''
 }
 
 function submit() {
+  if (running.value || (plainWrite.value && !confirmed.value)) return
   error.value = ''
   running.value = true
   emit('sync', {
@@ -44,6 +58,7 @@ function submit() {
 function setResult(err?: string) {
   running.value = false
   if (err) {
+    confirmed.value = false
     error.value = err
   } else {
     close()
@@ -54,14 +69,14 @@ defineExpose({ open, close, setResult })
 </script>
 
 <template>
-  <div v-if="visible" class="dialog-backdrop" @click.self="close" @keydown.esc="close">
-    <div class="dialog-panel" role="dialog" aria-modal="true">
+  <ModalShell v-if="visible" title="外部数据库同步" @cancel="close">
+    <div class="dialog-panel">
       <div class="dialog-header">
         <span>外部数据库同步</span>
-        <button class="btn btn-ghost btn-xs" type="button" @click="close">✕</button>
+        <button class="btn btn-ghost btn-xs" type="button" aria-label="关闭" @click="close">✕</button>
       </div>
 
-      <form class="dialog-body" @submit.prevent="submit">
+      <form class="dialog-body" :inert="running" @submit.prevent="submit">
         <div v-if="error" class="alert alert-danger">{{ error }}</div>
 
         <div class="field">
@@ -96,7 +111,8 @@ defineExpose({ open, close, setResult })
           <input
             v-model="form.dbUrl"
             class="input"
-            type="text"
+            type="password"
+            autocomplete="new-password"
             placeholder="postgresql://... / mysql+pymysql://... / sqlite:///backup.db"
           />
         </div>
@@ -114,17 +130,24 @@ defineExpose({ open, close, setResult })
           />
         </div>
 
-        <div v-if="!form.cipherKey.trim()" class="alert alert-warn">
-          未填写 <code>--cipher-key</code>：<code>save</code> 会以明文写入目标库，<code>load</code> 会按明文读取源库。同步到远端数据库时建议填写加密密钥。
+        <div class="info-grid" aria-live="polite">
+          <span>来源</span><span class="info-val">{{ form.direction === 'save' ? local : external }}</span>
+          <span>目标</span><span class="info-val">{{ form.direction === 'save' ? external : local }}</span>
+          <span>来源记录数</span><span>{{ form.direction === 'save' ? storeInfo?.secret_count ?? '未知' : '未知' }}，实际写入与覆盖数未知</span>
+          <span>外部库</span><span>{{ form.cipherKey.trim() ? '使用所填密钥加密' : '明文' }} · {{ form.direction === 'save' ? '写入外部库' : '读取并写入当前库' }}</span>
         </div>
+        <label v-if="plainWrite" class="alert alert-warn">
+          <input v-model="confirmed" type="checkbox" />
+          我确认向外部库写入未加密的密钥，目标库中的现有条目可能被覆盖。
+        </label>
 
         <div class="dialog-footer" style="margin: 4px -16px -14px;">
           <button class="btn" type="button" @click="close">取消</button>
-          <button class="btn btn-primary" type="submit" :disabled="running">
+          <button class="btn btn-primary" type="submit" :disabled="running || (plainWrite && !confirmed)">
             {{ running ? '同步中...' : form.direction === 'save' ? '开始保存' : '开始加载' }}
           </button>
         </div>
       </form>
     </div>
-  </div>
+  </ModalShell>
 </template>

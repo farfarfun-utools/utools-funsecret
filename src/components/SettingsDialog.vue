@@ -1,19 +1,25 @@
 <script setup lang="ts">
+import ModalShell from './ModalShell.vue'
 import { reactive, ref } from 'vue'
+import { connectionLabel } from '../lib/connection'
 import type { CliDetectResult, FunSecretConfig, StoreInfo } from '../env'
 
 const props = defineProps<{
   settings: FunSecretConfig
+  legacyUrl: boolean
   cliStatus: CliDetectResult | null
   storeInfo: StoreInfo | null
 }>()
 
 const emit = defineEmits<{
-  save: [next: FunSecretConfig]
+  save: [next: FunSecretConfig, migrate: boolean]
   clearAll: []
 }>()
 
 const visible = ref(false)
+const saving = ref(false)
+const migrate = ref(false)
+const error = ref('')
 const clearConfirmText = ref('')
 const draft = reactive<FunSecretConfig>({
   binaryPath: '',
@@ -26,11 +32,15 @@ const draft = reactive<FunSecretConfig>({
 
 function open() {
   Object.assign(draft, props.settings)
+  migrate.value = false
+  error.value = ''
   clearConfirmText.value = ''
   visible.value = true
 }
 
 function close() {
+  if (saving.value) return
+  draft.secretUrl = ''
   visible.value = false
   clearConfirmText.value = ''
 }
@@ -46,8 +56,15 @@ function pickDirectory() {
 }
 
 function submit() {
-  emit('save', { ...draft })
-  close()
+  if (saving.value) return
+  saving.value = true
+  emit('save', { ...draft }, migrate.value)
+}
+
+function setResult(message: string) {
+  saving.value = false
+  error.value = message
+  if (!message) close()
 }
 
 function triggerClearAll() {
@@ -56,18 +73,18 @@ function triggerClearAll() {
   close()
 }
 
-defineExpose({ open, close })
+defineExpose({ open, close, setResult })
 </script>
 
 <template>
-  <div v-if="visible" class="dialog-backdrop" @click.self="close" @keydown.esc="close">
-    <div class="dialog-panel" role="dialog" aria-modal="true">
+  <ModalShell v-if="visible" title="插件设置与存储状态" @cancel="close">
+    <div class="dialog-panel">
       <div class="dialog-header">
         <span>插件设置与存储状态</span>
-        <button class="btn btn-ghost btn-xs" type="button" @click="close">✕</button>
+        <button class="btn btn-ghost btn-xs" type="button" aria-label="关闭" @click="close">✕</button>
       </div>
 
-      <div class="dialog-body">
+      <div class="dialog-body" :inert="saving">
         <div v-if="storeInfo || cliStatus" class="info-grid">
           <span class="info-key">CLI 路径</span>
           <span class="info-val">{{ cliStatus?.path || '未检测到' }}</span>
@@ -82,7 +99,7 @@ defineExpose({ open, close })
             <span class="info-key">存储后端</span>
             <span class="info-val">{{ storeInfo.backend }} · {{ storeInfo.secret_count }} 条密钥</span>
             <span class="info-key">数据库位置</span>
-            <span class="info-val">{{ storeInfo.database_file || storeInfo.database_url }}</span>
+            <span class="info-val">{{ connectionLabel(storeInfo.database_url, storeInfo.database_file ? '本机文件' : 'CLI 默认配置') }}</span>
           </template>
         </div>
 
@@ -109,11 +126,16 @@ defineExpose({ open, close })
         </div>
 
         <div class="field">
-          <label class="field-label">FUN_SECRET_URL（可选）</label>
-          <input v-model="draft.secretUrl" class="input" type="text" placeholder="留空使用本地 ~/.secret/.funsecret.db" />
+          <label class="field-label" for="session-url">FUN_SECRET_URL（仅本次连接）</label>
+          <input id="session-url" v-model="draft.secretUrl" class="input" type="password" autocomplete="new-password" placeholder="留空使用本机 CLI 配置或 ~/.secret/.funsecret.db" />
+          <span class="field-hint">地址不写入同步设置，插件进程结束后失效。长期使用请在本机配置 CLI。</span>
+          <label v-if="legacyUrl" class="alert alert-warn">
+            <input v-model="migrate" type="checkbox" />
+            我已另存原地址或配置本机 CLI，同意连接验证成功后清除旧设置中的地址。历史同步副本可能仍存在。
+          </label>
         </div>
 
-        <div class="row-inline">
+        <div class="row-inline preferences">
           <div class="field" style="flex: 1;">
             <label class="field-label">剪贴板自动清空（秒）</label>
             <select v-model.number="draft.clipboardClearSeconds" class="select">
@@ -142,7 +164,7 @@ defineExpose({ open, close })
         </div>
 
         <div class="alert alert-danger" style="display: flex; flex-direction: column; gap: 8px;">
-          <div><strong>危险操作：清空本地全部密钥</strong>（执行 <code>funsecret clear --yes</code>，不可恢复）</div>
+          <div><strong>危险操作：清空当前连接的全部密钥</strong>（执行 <code>funsecret clear --yes</code>，不可恢复）</div>
           <div class="row-inline">
             <input
               v-model="clearConfirmText"
@@ -153,7 +175,7 @@ defineExpose({ open, close })
             <button
               class="btn btn-danger"
               type="button"
-              :disabled="clearConfirmText.trim().toUpperCase() !== 'CLEAR'"
+              :disabled="saving || clearConfirmText.trim().toUpperCase() !== 'CLEAR'"
               @click="triggerClearAll"
             >
               清空全部
@@ -162,10 +184,11 @@ defineExpose({ open, close })
         </div>
       </div>
 
+      <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
       <div class="dialog-footer">
-        <button class="btn" type="button" @click="close">取消</button>
-        <button class="btn btn-primary" type="button" @click="submit">保存设置</button>
+        <button class="btn" type="button" :disabled="saving" @click="close">取消</button>
+        <button class="btn btn-primary" type="button" :disabled="saving || (legacyUrl && !migrate)" @click="submit">{{ saving ? '正在验证…' : '保存设置' }}</button>
       </div>
     </div>
-  </div>
+  </ModalShell>
 </template>

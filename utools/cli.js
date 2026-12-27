@@ -329,13 +329,9 @@ async function writeSecret(config = {}, categories, value, expire = null) {
   const res = await runCli(resolved.path, stdinArgs, { env, stdin: value })
   if (res.code === 0) return { written: true, path: normalized }
 
-  // 兼容未支持 --stdin 的旧版 CLI
+  // 不回退到位置参数，旧版 CLI 会把密钥暴露在进程参数中。
   if (res.code === 2 && /--stdin|--json|no such option|unexpected argument/i.test(res.stderr)) {
-    const fallback = await runCli(resolved.path, ['write', '--', value, ...normalized], { env })
-    if (fallback.code !== 0) {
-      throw new Error(extractErrorMessage(fallback, '写入密钥失败'))
-    }
-    return { written: true, path: normalized }
+    throw new Error('请升级到支持 --stdin 的 funsecret 后再写入')
   }
 
   throw new Error(extractErrorMessage(res, '写入密钥失败'))

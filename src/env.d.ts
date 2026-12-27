@@ -64,12 +64,15 @@ export interface FunSecretBridge {
     direction: 'save' | 'load',
     options?: SyncOptions,
   ): Promise<{ action: string; synced?: number }>
-  copySecret(value: string, clearSeconds: number): void
+  copySecret(value: string, clearSeconds: number): boolean
+  setSessionConfig?(config: FunSecretConfig): void
   chooseBinary(): string | null
   chooseDirectory(): string | null
 }
 
 export interface UToolsApi {
+  onPluginOut?(callback: () => void): void
+  setExpandHeight?(height: number): void
   setExpendHeight?(height: number): void
   copyText(text: string): boolean
   hideMainWindow?(isRestorePreWindow?: boolean): void
@@ -77,7 +80,7 @@ export interface UToolsApi {
   isDarkColors?(): boolean
   dbStorage?: {
     getItem(key: string): any
-    setItem(key: string, value: any): void
+    setItem(key: string, value: any): void | boolean
     removeItem(key: string): void
   }
 }

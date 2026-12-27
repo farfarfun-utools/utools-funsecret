@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModalShell from './ModalShell.vue'
 import { reactive, ref } from 'vue'
 
 interface ConfirmOptions {
@@ -40,11 +41,11 @@ defineExpose({ ask })
 </script>
 
 <template>
-  <div v-if="visible" class="dialog-backdrop" @click.self="finish(false)" @keydown.esc="finish(false)">
-    <div class="dialog-panel" style="width: min(380px, 100%);" role="dialog" aria-modal="true">
+  <ModalShell v-if="visible" :title="state.title" @cancel="finish(false)">
+    <div class="dialog-panel" style="width: min(380px, 100%);">
       <div class="dialog-header">
         <span>{{ state.title }}</span>
-        <button class="btn btn-ghost btn-xs" type="button" @click="finish(false)">✕</button>
+        <button class="btn btn-ghost btn-xs" type="button" aria-label="关闭" @click="finish(false)">✕</button>
       </div>
       <div class="dialog-body">
         <div style="line-height: 1.55;">{{ state.message }}</div>
@@ -61,5 +62,5 @@ defineExpose({ ask })
         </button>
       </div>
     </div>
-  </div>
+  </ModalShell>
 </template>

@@ -1,6 +1,6 @@
 :root {
   --accent: #a83f58;
-  --accent-light: #da677b;
+  --accent-hover: #893149;
   --accent-soft: rgba(218, 103, 123, 0.12);
   --accent-border: rgba(168, 63, 88, 0.28);
   --bg: #f6f7f9;
@@ -27,8 +27,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --accent: #e4788c;
-    --accent-light: #f294a6;
+    --accent: #f08297;
+    --accent-hover: #f294a6;
     --accent-soft: rgba(228, 120, 140, 0.16);
     --accent-border: rgba(228, 120, 140, 0.34);
     --bg: #14171f;
@@ -50,8 +50,8 @@
 }
 
 :root[data-theme='dark'] {
-  --accent: #e4788c;
-  --accent-light: #f294a6;
+  --accent: #f08297;
+  --accent-hover: #f294a6;
   --accent-soft: rgba(228, 120, 140, 0.16);
   --accent-border: rgba(228, 120, 140, 0.34);
   --bg: #14171f;
@@ -211,13 +211,12 @@ select {
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--surface);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-light);
-  border-color: var(--accent-light);
-  color: #ffffff;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .btn-danger {
